@@ -25,3 +25,6 @@ Place this repository inside `C:\PySpark-Training`. Open http://localhost:8888/l
 
 ## Verification
 Notebook syntax and structure checked during packaging; full Spark/Streamlit execution not tested here. Actual participant benchmark results are anonymized. The original client syllabus and raw pasted participant logs are not included; reconstructed notes are not verbatim session transcripts. No license is assigned without owner approval.
+
+## Extra exercises
+[Employee dashboard](reference/Employee_Dashboard/README.txt). [Day 3 benchmark challenge](day-03/challenge/Participant_Benchmark.ipynb). The GitHub version reconstructs day-wise material from classroom source and the ETL guide; it is not a byte-identical copy of the earlier ZIP. Full execution remains unverified.
