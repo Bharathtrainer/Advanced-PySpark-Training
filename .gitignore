@@ -1,0 +1,7 @@
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+.env
+Retail-ETL/
+*.parquet
+*.log
