@@ -21,7 +21,22 @@ Build a local retail data pipeline: CSV customers/products + nested JSON transac
 
 ## Lab 1 — Environment and source generation
 
-Start Docker Desktop. From Windows PowerShell (existing container):
+### Fresh Windows setup (only once)
+
+Install Docker Desktop and Git for Windows, then start Docker Desktop. Open PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force C:\PySpark-Training
+cd C:\PySpark-Training
+git clone https://github.com/Bharathtrainer/Advanced-PySpark-Training.git
+docker run -d --name pyspark-training --hostname pyspark-training -p 127.0.0.1:8888:8888 -p 127.0.0.1:4040:4040 -p 127.0.0.1:4041:4041 --memory=6g --cpus=4 -v "C:\PySpark-Training:/home/jovyan/work" quay.io/jupyter/pyspark-notebook:latest
+```
+
+If the container already exists, skip docker run and use docker start. If the repository already exists, use git pull origin main inside it instead of cloning. Open Jupyter and navigate to work/Advanced-PySpark-Training/day-04. Run cells in order using Shift+Enter. Save the printed run directory for Day 5.
+
+### Start an existing container
+
+From Windows PowerShell:
 
 ```powershell
  docker start pyspark-training
@@ -78,11 +93,12 @@ transactions = spark.range(N, numPartitions=4).select(
                  (F.col('id')%4+1).cast('int')).alias('region'),
     F.date_format(F.date_add(F.lit('2026-11-24').cast('date'),(F.col('id')%7).cast('int')),'yyyy-MM-dd').alias('transaction_date'),
     F.struct(F.when(F.col('id')%2==0,'UPI').otherwise('CARD').alias('method')).alias('payment'))
-# Three invalid records, plus an exact duplicate of transaction 0.
+# Four invalid records, plus an exact duplicate of transaction 0.
 bad = spark.createDataFrame([
     (N,0,0,None,'South','2026-11-24',('UPI',)),
     (N+1,999999,0,500,'North','2026-11-24',('CARD',)),
-    (N+2,0,999999,-100,'East','2026-11-24',('UPI',))
+    (N+2,0,999999,-100,'East','2026-11-24',('UPI',)),
+    (N+3,0,999999,500,'West','2026-11-24',('CARD',))
 ], transactions.schema)
 raw_transactions = transactions.unionByName(bad).unionByName(transactions.filter('transaction_id = 0'))
 customers.write.mode('overwrite').option('header',True).csv(p('raw/customers'))
@@ -97,7 +113,7 @@ for i in range(98):
     d.text((45,100),f'PRODUCT {i:03d}',fill='white')
     im.save(ROOT/'raw/images'/f'product_{i:03d}.png')
 (ROOT/'raw/images'/'product_098.png').write_bytes(b'not a valid image')
-print('Expected customers: 100000; products: 1000; raw transactions:',N+4)
+print('Expected customers: 100000; products: 1000; raw transactions:',N+5)
 print('Image files:',len(list((ROOT/'raw/images').glob('*.png'))))
 assert len(list((ROOT/'raw/images').glob('*.png'))) == 99
 ```
@@ -119,7 +135,7 @@ for name,df in [('customers',bronze_c),('products',bronze_p),('transactions',bro
 bronze_t.printSchema()
 bronze_t.show(5,truncate=False)
 bronze_i.select('path','length','modificationTime').show(5,truncate=False)
-assert bronze_t.count() == N+4
+assert bronze_t.count() == N+5
 assert bronze_i.count() == 99
 ```
 
@@ -156,13 +172,14 @@ c.write.mode('overwrite').parquet(p('silver/customers'))
 products_s.write.mode('overwrite').parquet(p('silver/products'))
 print('Invalid:',invalid.count(),'Exact duplicates removed:',valid.count()-clean.count())
 invalid.select('transaction_id','error_reason').show()
-assert invalid.count()==3
+assert invalid.count()==4
+assert set(r.error_reason for r in invalid.select('error_reason').distinct().collect()) == {'INVALID_AMOUNT','UNKNOWN_CUSTOMER','UNKNOWN_PRODUCT'}
 assert valid.count()-clean.count()==1
 assert clean.count()==N
 assert clean.select('transaction_id').distinct().count()==N
 ```
 
-Expected: three invalid rows, one duplicate removed, N valid rows. The final invalid row has two problems but the first matching rule is recorded. For multi-error reporting, use an array of violations. Validate that broadcast tables fit memory in real deployments.
+Expected: four invalid rows, one duplicate removed, N valid rows. The negative-amount row has two problems; the first matching rule is recorded. The fourth invalid row independently tests UNKNOWN_PRODUCT. For multi-error reporting, use an array of violations. Validate that broadcast tables fit memory in real deployments.
 
 ## Lab 4 — Process images and integrate metadata
 
@@ -293,8 +310,10 @@ subset.coalesce(1).write.mode('overwrite').parquet(p('gold/compacted_demo'))
 after=len(list((ROOT/'gold/compacted_demo').glob('part-*')))
 assert spark.read.parquet(p('gold/compacted_demo')).count()==subset.count()
 print('Selected partition files before:',before,'after:',after)
+assert subset.agg(F.sum('amount')).first() == spark.read.parquet(p('gold/compacted_demo')).agg(F.sum('amount')).first()
 for key in ['spark.jobGroup.id', 'spark.job.description', 'spark.job.interruptOnCancel']:
     spark.sparkContext.setLocalProperty(key, None)
+print('Job group cleared successfully')
 ```
 
 Coalesce(1) is only for this small teaching subset; never force huge production partitions into one file. Aim for appropriate file sizes based on measured workloads. Compare Spark UI Jobs, Stages, SQL and input/shuffle metrics.
@@ -483,7 +502,7 @@ Launch: `python -m streamlit run dashboard.py` then open http://localhost:8501. 
 
 ```python
 assert spark.read.parquet(p('silver/transactions')).count()==N
-assert spark.read.parquet(p('quarantine/transactions')).count()==3
+assert spark.read.parquet(p('quarantine/transactions')).count() in (3,4)  # legacy Day 4 runs: 3; updated runs: 4
 assert spark.read.parquet(p('quarantine/images')).count()==1
 assert spark.read.parquet(p('gold/sales_fact')).agg(F.sum('amount')).first()[0]==N//5000*sum(range(100,5100))
 assert spark.read.parquet(p('stream_output/events')).count()==7
@@ -492,6 +511,7 @@ print('END-TO-END VALIDATION PASSED')
 q_events.stop(); q_windows.stop()
 for key in ['spark.jobGroup.id', 'spark.job.description', 'spark.job.interruptOnCancel']:
     spark.sparkContext.setLocalProperty(key, None)
+print('Job group cleared successfully')
 ```
 
 If the kernel was restarted after Day 4, set `N` to the original workload size before final validation. Stop streaming queries before shutting down the container; keep checkpoints for recovery. Do not delete data from the shared mounted directory unless you know which run you are removing.
