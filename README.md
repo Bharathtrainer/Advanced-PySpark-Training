@@ -11,6 +11,8 @@ Day-wise training notes, notebooks, benchmark challenge and end-to-end retail ET
 | 5 | Streaming, recovery, watermarks and dashboard | [Notebook](day-05/Day05_Advanced_PySpark.ipynb) |
 
 ## Setup (Windows PowerShell)
+
+Download the [latest ZIP](https://github.com/Bharathtrainer/Advanced-PySpark-Training/archive/refs/heads/main.zip) or clone the repository into C:\PySpark-Training. For existing clones run `git pull origin main`. For ETL, start with [Day 4 instructions](day-04/README.md), then [Day 5 instructions](day-05/README.md).
 Start Docker Desktop. If the training container already exists, use `docker start pyspark-training`. For a new container only:
 
 ```powershell
