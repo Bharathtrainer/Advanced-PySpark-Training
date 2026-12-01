@@ -190,7 +190,8 @@ assert spark.read.parquet(p('stream_output/events')).count()==7
 assert spark.read.parquet(p('stream_output/windows')).agg(F.sum('revenue')).first()[0]==1500
 print('END-TO-END VALIDATION PASSED')
 q_events.stop(); q_windows.stop()
-spark.sparkContext.clearJobGroup()
+for key in ['spark.jobGroup.id', 'spark.job.description', 'spark.job.interruptOnCancel']:
+    spark.sparkContext.setLocalProperty(key, None)
 ```
 
 If the kernel was restarted after Day 4, set `N` to the original workload size before final validation. Stop streaming queries before shutting down the container; keep checkpoints for recovery. Do not delete data from the shared mounted directory unless you know which run you are removing.
