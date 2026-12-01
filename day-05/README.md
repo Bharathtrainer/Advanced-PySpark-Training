@@ -1,6 +1,25 @@
 # Day 5
 Run Day 4 first. Use the exact run directory, with fresh streaming paths. The day-wise notebook includes restart initialization.
 
+## Step 0 — Reconnect to Day 4 (new notebook/kernel)
+
+```python
+from pathlib import Path
+from pyspark.sql import SparkSession, functions as F, types as T
+spark=SparkSession.builder.appName("Retail-Streaming").master("local[4]").getOrCreate()
+spark.sparkContext.setLogLevel("ERROR")
+base_dir=Path("/home/jovyan/work/Retail-ETL")
+ready=sorted(x for x in base_dir.glob("run-*") if (x/"gold/sales_fact").exists())
+print("Completed Day 4 runs:", *ready, sep="\n")
+ROOT=Path(input("Enter the exact Day 4 run directory: ").strip())
+assert (ROOT/"gold/sales_fact").exists(), "Complete Day 4 or select its correct run directory"
+def p(path): return str(ROOT/path)
+N=spark.read.parquet(p("silver/transactions")).count()
+for folder in ["stream_input","stream_staging","stream_output","checkpoints"]:
+    (ROOT/folder).mkdir(parents=True, exist_ok=True)
+print("ETL root:", ROOT, "Clean transactions:", N)
+```
+
 ## Day 5 — Structured Streaming and dashboard (180 minutes)
 
 | Lab | Minutes |
@@ -183,7 +202,7 @@ Launch: `python -m streamlit run dashboard.py` then open http://localhost:8501. 
 
 ```python
 assert spark.read.parquet(p('silver/transactions')).count()==N
-assert spark.read.parquet(p('quarantine/transactions')).count()==3
+assert spark.read.parquet(p('quarantine/transactions')).count() in (3,4)  # legacy Day 4 runs: 3; updated runs: 4
 assert spark.read.parquet(p('quarantine/images')).count()==1
 assert spark.read.parquet(p('gold/sales_fact')).agg(F.sum('amount')).first()[0]==N//5000*sum(range(100,5100))
 assert spark.read.parquet(p('stream_output/events')).count()==7
@@ -192,6 +211,7 @@ print('END-TO-END VALIDATION PASSED')
 q_events.stop(); q_windows.stop()
 for key in ['spark.jobGroup.id', 'spark.job.description', 'spark.job.interruptOnCancel']:
     spark.sparkContext.setLocalProperty(key, None)
+print('Job group cleared successfully')
 ```
 
 If the kernel was restarted after Day 4, set `N` to the original workload size before final validation. Stop streaming queries before shutting down the container; keep checkpoints for recovery. Do not delete data from the shared mounted directory unless you know which run you are removing.
