@@ -48,13 +48,15 @@ spark.conf.set('spark.sql.shuffle.partitions','8')
 N = 1_000_000  # optional: 10_000_000 if resources permit
 assert N % 100_000 == 0
 ROOT = Path('/home/jovyan/work/Retail-ETL') / ('run-' + uuid.uuid4().hex[:8])
-for name in ['raw/images','bronze','silver','gold','quarantine','benchmark','stream_input','stream_staging','checkpoints','stream_output']:
+for name in ['raw/customers','raw/products','raw/transactions','raw/images','bronze','silver','gold','quarantine','benchmark','stream_input','stream_staging','checkpoints','stream_output']:
     (ROOT/name).mkdir(parents=True, exist_ok=True)
 def p(name):
     return str(ROOT/name)
 print('Run folder:', ROOT)
 print('Spark:', spark.version, 'Master:', spark.sparkContext.master, 'UI:', spark.sparkContext.uiWebUrl)
 ```
+
+If `raw/images` is missing, run `(ROOT/'raw/images').mkdir(parents=True, exist_ok=True)` before image generation. Keep the same ROOT for all labs; run setup only once per fresh run. Expect 99 PNG files (98 valid and one deliberately corrupt).
 
 A new run directory prevents accidental overwriting of earlier labs. Record its name. Default workload is one million sales rather than ten million to limit disk usage and classroom runtime. For the larger workload allow several GB of free disk space; measure actual usage. Do not rerun the initialization cell mid-project unless starting a new run.
 
@@ -87,6 +89,7 @@ customers.write.mode('overwrite').option('header',True).csv(p('raw/customers'))
 products.write.mode('overwrite').option('header',True).csv(p('raw/products'))
 raw_transactions.write.mode('overwrite').json(p('raw/transactions'))
 # Generate real PNG bytes for 98 product cards, one corrupt file, one missing image.
+(ROOT/'raw/images').mkdir(parents=True, exist_ok=True)
 for i in range(98):
     im = Image.new('RGB',(320,240),((i*37)%160+60,(i*61)%160+60,(i*83)%160+60))
     d = ImageDraw.Draw(im)
@@ -96,6 +99,7 @@ for i in range(98):
 (ROOT/'raw/images'/'product_098.png').write_bytes(b'not a valid image')
 print('Expected customers: 100000; products: 1000; raw transactions:',N+4)
 print('Image files:',len(list((ROOT/'raw/images').glob('*.png'))))
+assert len(list((ROOT/'raw/images').glob('*.png'))) == 99
 ```
 
 Expected: 99 image files; 98 valid, 1 corrupt. Product 99 intentionally has no image; products 100–999 also lack images. The amounts are synthetic integer rupees; no real customer information is used.
@@ -289,7 +293,8 @@ subset.coalesce(1).write.mode('overwrite').parquet(p('gold/compacted_demo'))
 after=len(list((ROOT/'gold/compacted_demo').glob('part-*')))
 assert spark.read.parquet(p('gold/compacted_demo')).count()==subset.count()
 print('Selected partition files before:',before,'after:',after)
-spark.sparkContext.clearJobGroup()
+for key in ['spark.jobGroup.id', 'spark.job.description', 'spark.job.interruptOnCancel']:
+    spark.sparkContext.setLocalProperty(key, None)
 ```
 
 Coalesce(1) is only for this small teaching subset; never force huge production partitions into one file. Aim for appropriate file sizes based on measured workloads. Compare Spark UI Jobs, Stages, SQL and input/shuffle metrics.
@@ -485,7 +490,8 @@ assert spark.read.parquet(p('stream_output/events')).count()==7
 assert spark.read.parquet(p('stream_output/windows')).agg(F.sum('revenue')).first()[0]==1500
 print('END-TO-END VALIDATION PASSED')
 q_events.stop(); q_windows.stop()
-spark.sparkContext.clearJobGroup()
+for key in ['spark.jobGroup.id', 'spark.job.description', 'spark.job.interruptOnCancel']:
+    spark.sparkContext.setLocalProperty(key, None)
 ```
 
 If the kernel was restarted after Day 4, set `N` to the original workload size before final validation. Stop streaming queries before shutting down the container; keep checkpoints for recovery. Do not delete data from the shared mounted directory unless you know which run you are removing.
