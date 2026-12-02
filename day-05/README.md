@@ -156,47 +156,90 @@ plt.tight_layout(); plt.show()
 plt.figure(figsize=(8,3)); plt.bar([r.window_start.strftime('%H:%M') for r in window_rows],[r.revenue for r in window_rows]); plt.title('Finalized streaming windows (UTC)'); plt.ylabel('Revenue (₹)'); plt.tight_layout(); plt.show()
 ```
 
-### Optional standalone Streamlit dashboard (Windows)
+### Optional standalone Streamlit dashboard — Windows + Docker
 
-Install in a Windows Python environment using PowerShell: `python -m pip install streamlit pandas pyarrow pillow`. Create `dashboard.py` on Windows with the following code (not inside a notebook). Select the exact run folder printed in Lab 1. Streamlit uses Gold outputs directly, not a new Spark session. Click refresh to reload the latest finalized streaming data.
+Use the existing [capstone dashboard](../capstone/dashboard.py); do not paste Streamlit application code into a notebook cell. Complete Day 4 Gold outputs and Day 5 Lab 10 for streaming charts. Each participant must use their own run directory.
 
-```python
-# dashboard.py
-import streamlit as st
-import pandas as pd
-from pathlib import Path
-st.set_page_config(page_title='Retail ETL',layout='wide')
-st.title('Retail Intelligence Dashboard')
-root=Path(st.text_input('Run directory',r'C:\PySpark-Training\Retail-ETL\run-REPLACE'))
-st.button('Refresh data')
-if not (root/'gold/region_summary').exists():
-    st.info('Enter the actual run directory generated in Lab 1.'); st.stop()
-regions=pd.read_parquet(root/'gold/region_summary')
-products=pd.read_parquet(root/'gold/product_summary')
-a,b,c=st.columns(3)
-a.metric('Transactions',f"{regions.transactions.sum():,}")
-b.metric('Revenue',f"₹{regions.revenue.sum():,}")
-c.metric('Products',f"{len(products):,}")
-st.bar_chart(regions.set_index('region')['revenue'])
-st.subheader('Image quality')
-st.dataframe(products['status'].value_counts().rename('products'))
-st.subheader('Top products with valid images')
-for col,(_,r) in zip(st.columns(3),products[products.status=='VALID'].nlargest(3,'revenue').iterrows()):
-    col.image(str(root/'raw/images'/f'product_{int(r.product_id):03d}.png'))
-    col.write(f"{r.product_name} — ₹{r.revenue:,}")
-st.subheader('Finalized streaming windows')
-window_path=root/'stream_output/windows'
-if window_path.exists():
-    try:
-        w=pd.read_parquet(window_path)
-        if not w.empty:
-            st.dataframe(w.sort_values('window_start'))
-            st.bar_chart(w.groupby('window_start')['revenue'].sum())
-    except (OSError,ValueError) as exc:
-        st.warning(f'Windows not yet readable: {exc}')
+#### Recommended: independent dashboard container (Windows PowerShell)
+
+Keep the existing Spark container and streaming queries running. From Windows PowerShell:
+
+```powershell
+cd C:\PySpark-Training\Advanced-PySpark-Training
+git pull origin main
+docker run -d --name retail-dashboard -p 127.0.0.1:8501:8501 -v "C:\PySpark-Training:/home/jovyan/work:ro" python:3.12-slim sh -c "pip install streamlit pandas pyarrow pillow && streamlit run /home/jovyan/work/Advanced-PySpark-Training/capstone/dashboard.py --server.address 0.0.0.0 --server.port 8501"
+docker logs -f retail-dashboard
 ```
 
-Launch: `python -m streamlit run dashboard.py` then open http://localhost:8501. Because this server runs on Windows, no additional Docker port mapping is needed. Streamlit is optional; the notebook dashboard is the required classroom deliverable.
+Wait for the server startup message. Press Ctrl+C to exit log following (the container keeps running). Open http://localhost:8501 and enter your actual Linux run directory, e.g. `/home/jovyan/work/Retail-ETL/run-03914b51` (trainer example only). Click Refresh data to reload results. Internet access is needed for the image and dependencies. The read-only mount protects the ETL data. If the container already exists, use `docker start retail-dashboard` rather than creating another. If port 8501 is occupied, choose another host port such as 8502 in the mapping and browser URL.
+
+```powershell
+docker ps --filter name=retail-dashboard
+curl.exe http://localhost:8501/_stcore/health
+```
+
+Expected health response: `ok`. To stop only the dashboard: `docker stop retail-dashboard`.
+
+#### Alternative: existing PySpark container (Jupyter Terminal)
+
+If Streamlit is missing, run `%pip install streamlit pandas pyarrow pillow` in a notebook cell, or `python -m pip install streamlit pandas pyarrow pillow` in Jupyter Terminal. Locate the actual file:
+
+```bash
+find /home/jovyan/work -name dashboard.py
+cd /home/jovyan/work/Advanced-PySpark-Training
+ls -l capstone/dashboard.py
+```
+
+If both day-04/dashboard.py and capstone/dashboard.py exist, compare with `diff -u day-04/dashboard.py capstone/dashboard.py`. Prefer the capstone version. The Day 4 copy may be a locally created file.
+
+One-line launch:
+
+```bash
+streamlit run /home/jovyan/work/Advanced-PySpark-Training/capstone/dashboard.py --server.address 0.0.0.0 --server.port 8501
+```
+
+Equivalent multiline launch (backslash must be the final character, with no trailing spaces):
+
+```bash
+streamlit run /home/jovyan/work/Advanced-PySpark-Training/capstone/dashboard.py \
+    --server.address 0.0.0.0 \
+    --server.port 8501
+```
+
+For a locally created Day 4 copy, substitute `/home/jovyan/work/Advanced-PySpark-Training/day-04/dashboard.py`. In another terminal run `curl http://localhost:8501/_stcore/health`. The trainer observed successful Uvicorn startup on port 8501. WSL poll-based watching is informational.
+
+The original training container publishes 8888, 4040 and 4041, not 8501. A healthy internal server does not imply Windows browser access. Optional proxy experiment:
+
+```bash
+pip install jupyter-server-proxy
+jupyter server extension list
+```
+
+Try http://localhost:8888/proxy/8501/ only if the running Jupyter server has loaded the extension. The trainer received 404 after installing it; a restart may be needed, and proxy compatibility is not guaranteed. Do not restart Jupyter while streaming work is active. Use the independent container above instead.
+
+#### Alternative: native Windows Python
+
+From the repository directory in PowerShell:
+
+```powershell
+python -m pip install -r capstone/requirements-dashboard.txt
+python -m streamlit run capstone/dashboard.py
+```
+
+Open http://localhost:8501. Use the Windows path, e.g. `C:\PySpark-Training\Retail-ETL\run-03914b51`. No Docker port change is required.
+
+#### Troubleshooting and validation
+
+| Symptom | Fix |
+|---|---|
+| ModuleNotFoundError: streamlit | Install dependencies in the environment launching the app. |
+| missing ScriptRunContext / session state warning | Launch with streamlit run in a terminal, not as notebook Python code. |
+| File does not exist: dashboard.py | Use find and the actual repository path. |
+| Invalid command with backslashes | Use one line without backslashes or proper newline continuation. |
+| FileNotFoundError for run-REPLACE or C:/home/jovyan/... | Use the actual run folder for the OS: Linux /home/jovyan/work/... or Windows C:\\PySpark-Training\\...; never mix them. |
+| Proxy 404 / browser cannot connect | Use the separate dashboard container with published port. |
+
+For the default one-million-row dataset expect 1,000,000 transactions, ₹259.95 crore revenue, 1,000 products, four regional bars, 98 valid / 1 corrupt / 901 missing images, three top valid product images and three finalized windows totaling ₹1,500 after Lab 10. Submit a screenshot. The dashboard reads aggregated Parquet with Pandas, not a new Spark session. Refresh is manual. The independent-container browser workflow is recommended but has not yet been confirmed by the trainer; internal Streamlit startup was confirmed.
 
 ## Lab 12 — Final acceptance and shutdown
 
